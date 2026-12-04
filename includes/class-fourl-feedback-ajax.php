@@ -44,10 +44,30 @@ class FourL_Feedback_Ajax {
 
 		$settings = FourL_Feedback_Plugin::get_settings();
 
+		// Throttle: 5 submissions per hour per visitor when logged out, 20 when logged in.
+		$rl_user  = get_current_user_id();
+		$rl_limit = (int) apply_filters( 'fourl_feedback_rate_limit', $rl_user ? 20 : 5, (bool) $rl_user );
+		if ( $rl_limit > 0 ) {
+			$rl_key   = 'fourl_rl_' . md5( $rl_user ? 'u' . $rl_user : 'ip' . $this->get_ip() );
+			$rl_count = (int) get_transient( $rl_key );
+			if ( $rl_count >= $rl_limit ) {
+				FourL_Feedback_Logger::info( 'rate_limited', array( 'logged_in' => (bool) $rl_user ) );
+				wp_send_json_error( array( 'message' => __( 'You have sent a lot of feedback recently. Please try again later.', '4lfeedback' ) ), 429 );
+			}
+			set_transient( $rl_key, $rl_count + 1, HOUR_IN_SECONDS );
+		}
+
 		$title           = isset( $_POST['title'] ) ? sanitize_text_field( wp_unslash( $_POST['title'] ) ) : '';
 		$submitter_name  = isset( $_POST['submitter_name'] ) ? sanitize_text_field( wp_unslash( $_POST['submitter_name'] ) ) : '';
 		$submitter_email = isset( $_POST['submitter_email'] ) ? sanitize_email( wp_unslash( $_POST['submitter_email'] ) ) : '';
 		$raw_items       = isset( $_POST['items'] ) ? wp_unslash( $_POST['items'] ) : '';
+
+		// Keep stored submissions and notification emails a sensible size.
+		$title          = mb_substr( $title, 0, 200 );
+		$submitter_name = mb_substr( $submitter_name, 0, 100 );
+		if ( strlen( $raw_items ) > 100000 ) {
+			$raw_items = '';
+		}
 
 		if ( empty( $settings['allow_anonymous'] ) && empty( $submitter_name ) ) {
 			FourL_Feedback_Logger::info( 'validation_failed', array( 'field' => 'submitter_name' ) );
@@ -111,7 +131,6 @@ class FourL_Feedback_Ajax {
 				array(
 					'wp_error'  => $id->get_error_message(),
 					'db_error'  => $wpdb->last_error,
-					'db_query'  => $wpdb->last_query,
 				)
 			);
 			wp_send_json_error( array( 'message' => $id->get_error_message() ) );
@@ -169,7 +188,7 @@ class FourL_Feedback_Ajax {
 			if ( empty( $decoded[ $key ] ) || ! is_array( $decoded[ $key ] ) ) {
 				continue;
 			}
-			foreach ( $decoded[ $key ] as $item ) {
+			foreach ( array_slice( $decoded[ $key ], 0, 25 ) as $item ) {
 				$text    = '';
 				$starred = false;
 				if ( is_array( $item ) ) {
@@ -181,6 +200,7 @@ class FourL_Feedback_Ajax {
 				if ( '' === $text ) {
 					continue;
 				}
+				$text          = mb_substr( $text, 0, 1000 );
 				$out[ $key ][] = array(
 					'text'    => $text,
 					'starred' => (bool) $starred,

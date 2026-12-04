@@ -34,3 +34,19 @@ register_activation_hook( __FILE__, array( 'FourL_Feedback_DB', 'install' ) );
 register_uninstall_hook( __FILE__, array( 'FourL_Feedback_DB', 'uninstall' ) );
 
 add_action( 'plugins_loaded', array( 'FourL_Feedback_Plugin', 'instance' ) );
+
+/**
+ * Daily prune of the plugin's own log table (entries older than 30 days).
+ * FourL_Feedback_Logger::prune() existed but nothing called it.
+ */
+add_action( 'init', function () {
+	if ( ! wp_next_scheduled( 'fourl_feedback_prune_logs' ) ) {
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'fourl_feedback_prune_logs' );
+	}
+} );
+add_action( 'fourl_feedback_prune_logs', function () {
+	FourL_Feedback_Logger::prune( (int) apply_filters( 'fourl_feedback_log_retention_days', 30 ) );
+} );
+register_deactivation_hook( __FILE__, function () {
+	wp_clear_scheduled_hook( 'fourl_feedback_prune_logs' );
+} );

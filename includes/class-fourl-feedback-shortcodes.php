@@ -226,6 +226,12 @@ class FourL_Feedback_Shortcodes {
 	}
 
 	public function render_breadcrumbs( $atts ) {
+		// This list shows the visitor's own feedback, so a cached copy goes stale
+		// right after they submit. Ask LiteSpeed and other page caches to skip it.
+		do_action( 'litespeed_control_set_nocache', '4L feedback breadcrumbs' );
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
 		$atts = shortcode_atts(
 			array(
 				'limit'      => 20,
